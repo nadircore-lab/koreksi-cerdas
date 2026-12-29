@@ -1,0 +1,6 @@
+{
+  "name": "KoreksiCerdas AI",
+  "description": "Aplikasi koreksi lembar jawaban ujian siswa otomatis untuk guru Indonesia menggunakan kamera dan Gemini Vision. Dikembangkan oleh nadircore.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,170 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        (!('teacherName' in data) || data.teacherName == null || (data.teacherName is string && data.teacherName.size() <= 120)) &&
+        (!('schoolName' in data) || data.schoolName == null || (data.schoolName is string && data.schoolName.size() <= 160)) &&
+        data.defaultKkm is int && data.defaultKkm >= 0 && data.defaultKkm <= 100 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExam(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+        data.kkm is int && data.kkm >= 0 && data.kkm <= 100 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAnswerKey(data, userId, examId) {
+      return data.userId == userId &&
+        data.examId == examId &&
+        data.number is int && data.number >= 1 && data.number <= 500 &&
+        data.type is string && (data.type == 'PG' || data.type == 'ESAI') &&
+        data.keyOrRubric is string && data.keyOrRubric.size() >= 1 && data.keyOrRubric.size() <= 2000 &&
+        data.weight is number && data.weight > 0 && data.weight <= 1000 &&
+        data.topic is string && data.topic.size() <= 200 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudentResult(data, userId, examId) {
+      return data.userId == userId &&
+        data.examId == examId &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.attendanceNumber is string && data.attendanceNumber.size() >= 1 && data.attendanceNumber.size() <= 20 &&
+        data.finalScore is number && data.finalScore >= 0 && data.finalScore <= 100 &&
+        data.masteryStatus is string && (data.masteryStatus == 'Tuntas' || data.masteryStatus == 'Perlu Bimbingan') &&
+        data.details is list && data.details.size() <= 200 && (data.details.size() == 0 || data.details[0] is map) &&
+        data.reportNarrative is string && data.reportNarrative.size() <= 2000 &&
+        data.parentWaMessage is string && data.parentWaMessage.size() <= 3000 &&
+        data.needsReviewCount is int && data.needsReviewCount >= 0 && data.needsReviewCount <= 500 &&
+        data.gradedAtMs is int && data.gradedAtMs >= 0 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'email', 'displayName', 'defaultKkm', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'displayName', 'photoUrl', 'teacherName', 'schoolName', 'defaultKkm', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoUrl', 'teacherName', 'schoolName', 'defaultKkm', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /exams/{examId} {
+        allow get: if isOwner(userId) && isValidId(examId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(examId) &&
+          incoming().keys().hasAll(['userId', 'title', 'subject', 'kkm', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'subject', 'kkm', 'createdAt', 'updatedAt']) &&
+          isValidExam(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(examId) &&
+          isValidExam(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'kkm', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(examId);
+
+        match /keys/{keyId} {
+          allow get: if isOwner(userId) && isValidId(examId) && isValidId(keyId);
+          allow list: if isOwner(userId);
+
+          allow create: if isOwner(userId) &&
+            isValidId(examId) &&
+            isValidId(keyId) &&
+            incoming().keys().hasAll(['userId', 'examId', 'number', 'type', 'keyOrRubric', 'weight', 'topic', 'createdAt', 'updatedAt']) &&
+            incoming().keys().hasOnly(['userId', 'examId', 'number', 'type', 'keyOrRubric', 'weight', 'topic', 'createdAt', 'updatedAt']) &&
+            isValidAnswerKey(incoming(), userId, examId);
+
+          allow update: if isOwner(userId) &&
+            isValidId(examId) &&
+            isValidId(keyId) &&
+            isValidAnswerKey(incoming(), userId, examId) &&
+            incoming().userId == existing().userId &&
+            incoming().examId == existing().examId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['number', 'type', 'keyOrRubric', 'weight', 'topic', 'updatedAt']);
+
+          allow delete: if isOwner(userId) && isValidId(examId) && isValidId(keyId);
+        }
+
+        match /results/{resultId} {
+          allow get: if isOwner(userId) && isValidId(examId) && isValidId(resultId);
+          allow list: if isOwner(userId);
+
+          allow create: if isOwner(userId) &&
+            isValidId(examId) &&
+            isValidId(resultId) &&
+            incoming().keys().hasAll(['userId', 'examId', 'studentName', 'attendanceNumber', 'finalScore', 'masteryStatus', 'details', 'reportNarrative', 'parentWaMessage', 'needsReviewCount', 'gradedAtMs', 'createdAt', 'updatedAt']) &&
+            incoming().keys().hasOnly(['userId', 'examId', 'studentName', 'attendanceNumber', 'finalScore', 'masteryStatus', 'details', 'reportNarrative', 'parentWaMessage', 'needsReviewCount', 'gradedAtMs', 'createdAt', 'updatedAt']) &&
+            isValidStudentResult(incoming(), userId, examId);
+
+          allow update: if isOwner(userId) &&
+            isValidId(examId) &&
+            isValidId(resultId) &&
+            isValidStudentResult(incoming(), userId, examId) &&
+            incoming().userId == existing().userId &&
+            incoming().examId == existing().examId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'attendanceNumber', 'finalScore', 'masteryStatus', 'details', 'reportNarrative', 'parentWaMessage', 'needsReviewCount', 'gradedAtMs', 'updatedAt']);
+
+          allow delete: if isOwner(userId) && isValidId(examId) && isValidId(resultId);
+        }
+      }
+    }
+  }
+}

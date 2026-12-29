@@ -1,0 +1,91 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil guru yang masuk melalui Google Sign-In untuk sinkronisasi cloud.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID pemilik akun." },
+        "email": { "type": "string", "format": "email", "description": "Alamat email Google terverifikasi." },
+        "displayName": { "type": "string", "description": "Nama tampilan akun Google." },
+        "photoUrl": { "type": "string", "description": "URL foto profil Google opsional." },
+        "teacherName": { "type": "string", "description": "Nama guru pengampu opsional untuk kartu laporan." },
+        "schoolName": { "type": "string", "description": "Nama sekolah opsional untuk kartu laporan." },
+        "defaultKkm": { "type": "integer", "description": "Nilai KKM/KKTP bawaan (0-100)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Ditulis dengan FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Ditulis dengan FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "email", "displayName", "defaultKkm", "createdAt", "updatedAt"]
+    },
+    "SyncedExam": {
+      "title": "SyncedExam",
+      "description": "Data ujian aktif yang disinkronkan ke akun Google guru.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID pemilik ujian." },
+        "title": { "type": "string", "description": "Nama ujian." },
+        "subject": { "type": "string", "description": "Mata pelajaran." },
+        "kkm": { "type": "integer", "description": "Batas KKM/KKTP (0-100)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "subject", "kkm", "createdAt", "updatedAt"]
+    },
+    "SyncedAnswerKey": {
+      "title": "SyncedAnswerKey",
+      "description": "Kunci jawaban PG atau rubrik esai milik suatu ujian.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID pemilik." },
+        "examId": { "type": "string", "description": "ID dokumen ujian induk." },
+        "number": { "type": "integer", "description": "Nomor urut soal." },
+        "type": { "type": "string", "enum": ["PG", "ESAI"], "description": "Tipe soal." },
+        "keyOrRubric": { "type": "string", "description": "Kunci PG atau rubrik esai." },
+        "weight": { "type": "number", "description": "Bobot maksimal soal." },
+        "topic": { "type": "string", "description": "Topik atau materi." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "examId", "number", "type", "keyOrRubric", "weight", "topic", "createdAt", "updatedAt"]
+    },
+    "SyncedStudentResult": {
+      "title": "SyncedStudentResult",
+      "description": "Hasil koreksi lembar jawaban siswa yang disinkronkan ke cloud.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID pemilik." },
+        "examId": { "type": "string", "description": "ID dokumen ujian induk." },
+        "studentName": { "type": "string", "description": "Nama siswa." },
+        "attendanceNumber": { "type": "string", "description": "Nomor absen siswa." },
+        "finalScore": { "type": "number", "description": "Nilai akhir skala 0-100." },
+        "masteryStatus": { "type": "string", "enum": ["Tuntas", "Perlu Bimbingan"], "description": "Status ketuntasan." },
+        "details": { "type": "array", "description": "Daftar rincian jawaban siswa dalam bentuk list of map." },
+        "reportNarrative": { "type": "string", "description": "Narasi capaian Kurikulum Merdeka." },
+        "parentWaMessage": { "type": "string", "description": "Pesan santun WhatsApp untuk orang tua." },
+        "needsReviewCount": { "type": "integer", "description": "Jumlah soal yang perlu review guru." },
+        "gradedAtMs": { "type": "integer", "description": "Waktu koreksi epoch milidetik." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "examId", "studentName", "attendanceNumber", "finalScore", "masteryStatus", "details", "reportNarrative", "parentWaMessage", "needsReviewCount", "gradedAtMs", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil dan preferensi sinkronisasi guru (PII terbatas untuk pemilik)."
+    },
+    "/users/{userId}/exams/{examId}": {
+      "schema": { "$ref": "#/entities/SyncedExam" },
+      "description": "Daftar ujian yang tersinkronisasi per akun Google guru."
+    },
+    "/users/{userId}/exams/{examId}/keys/{keyId}": {
+      "schema": { "$ref": "#/entities/SyncedAnswerKey" },
+      "description": "Kunci jawaban dan rubrik esai per ujian."
+    },
+    "/users/{userId}/exams/{examId}/results/{resultId}": {
+      "schema": { "$ref": "#/entities/SyncedStudentResult" },
+      "description": "Rekap hasil koreksi siswa per ujian."
+    }
+  }
+}

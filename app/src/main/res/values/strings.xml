@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">KoreksiCerdas AI</string>
+    <string name="nav_beranda">Beranda</string>
+    <string name="nav_pindai">Pindai</string>
+    <string name="nav_hasil">Hasil</string>
+    <string name="nav_rekap">Rekap</string>
+    <string name="settings_cd">Pengaturan aplikasi</string>
+    <string name="ai_status_title">Gemini Vision Aktif</string>
+    <string name="ai_status_desc">Terhubung otomatis melalui Firebase AI Logic tanpa perlu memasukkan API Key.</string>
+    <string name="hero_badge">KOREKSI OTOMATIS • KURIKULUM MERDEKA</string>
+    <string name="hero_title">Periksa Ujian Lebih Cepat &amp; Adil</string>
+    <string name="hero_subtitle">Foto lembar jawaban siswa dari meja kelas — baca PG, coretan, dan esai secara cerdas.</string>
+    <string name="quick_input_label">Input Cepat</string>
+    <string name="sample_data_label">Contoh Data</string>
+    <string name="add_question_label">Tambah Soal</string>
+    <string name="record_rubric_label">Rekam Rubrik</string>
+    <string name="open_camera_label">Buka Kamera</string>
+    <string name="pick_gallery_label">Pilih Galeri</string>
+    <string name="start_scan_label">Mulai Koreksi dengan AI</string>
+    <string name="copy_narrative_label">Salin Narasi</string>
+    <string name="save_recap_label">Simpan ke Rekap Kelas</string>
+    <string name="share_wa_label">Bagikan Kartu ke WhatsApp</string>
+    <string name="export_csv_label">Ekspor CSV / Excel</string>
+    <string name="status_tuntas">Tuntas</string>
+    <string name="status_perlu_bimbingan">Perlu Bimbingan</string>
+    <string name="diff_pengayaan">Pengayaan</string>
+    <string name="diff_reguler">Reguler</string>
+    <string name="diff_pendampingan">Pendampingan Khusus</string>
+    <string name="scan_hero_cd">Ilustrasi pemindai kamera AI di atas lembar jawaban ujian</string>
+    <string name="empty_recap_cd">Ilustrasi tumpukan lembar ujian yang telah dikoreksi</string>
+    <string name="preview_photo_cd">Pratinjau foto lembar jawaban siswa</string>
+</resources>
