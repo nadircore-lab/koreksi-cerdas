@@ -1,5 +1,6 @@
 package com.example.utils
 
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -360,24 +361,48 @@ object ShareExportHelper {
     ) {
         val safeName = studentName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "siswa" }
         val uri = ImageProcessor.saveTempBitmapForShare(context, bitmap, "kartu_${safeName}.png")
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, message)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            setPackage("com.whatsapp")
-        }
-        try {
-            context.startActivity(shareIntent)
-        } catch (_: Exception) {
-            // Fallback to general Android share sheet if WhatsApp isn't installed
-            val chooserIntent = Intent(Intent.ACTION_SEND).apply {
+        val clip = ClipData.newRawUri("Kartu Laporan", uri)
+
+        withContext(Dispatchers.Main) {
+            val baseFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
+            val targetPackages = listOf("com.whatsapp", "com.whatsapp.w4b")
+
+            for (pkg in targetPackages) {
+                val waIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_TEXT, message)
+                    clipData = clip
+                    setPackage(pkg)
+                    addFlags(baseFlags)
+                }
+                val canHandle = try {
+                    waIntent.resolveActivity(context.packageManager) != null
+                } catch (_: Exception) {
+                    false
+                }
+                if (canHandle) {
+                    try {
+                        context.startActivity(waIntent)
+                        return@withContext
+                    } catch (_: Exception) {
+                        // Continue to next target or general chooser
+                    }
+                }
+            }
+
+            // Fallback to general Android share sheet if WhatsApp isn't installed or rejects direct launch
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_TEXT, message)
+                clipData = clip
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(chooserIntent, "Bagikan Kartu Laporan Siswa"))
+            val chooserIntent = Intent.createChooser(sendIntent, "Bagikan Kartu Laporan Siswa").apply {
+                addFlags(baseFlags)
+            }
+            context.startActivity(chooserIntent)
         }
     }
 
@@ -439,13 +464,17 @@ object ShareExportHelper {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", csvFile)
 
         withContext(Dispatchers.Main) {
-            val intent = Intent(Intent.ACTION_SEND).apply {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/csv"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, "Rekap Nilai - ${exam.title}")
+                clipData = ClipData.newRawUri("Rekap Nilai CSV", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(intent, "Ekspor CSV / Excel"))
+            val chooserIntent = Intent.createChooser(sendIntent, "Ekspor CSV / Excel").apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooserIntent)
         }
     }
 

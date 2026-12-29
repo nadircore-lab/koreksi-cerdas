@@ -614,12 +614,17 @@ class KoreksiViewModel @JvmOverloads constructor(
         val bitmap = _reportCardBitmap.value ?: return
         val result = _currentResult.value ?: return
         viewModelScope.launch {
-            ShareExportHelper.shareCardToWhatsApp(
-                context = getApplication(),
-                bitmap = bitmap,
-                message = result.pesanWaOrtu,
-                studentName = result.namaSiswa
-            )
+            try {
+                ShareExportHelper.shareCardToWhatsApp(
+                    context = getApplication(),
+                    bitmap = bitmap,
+                    message = result.pesanWaOrtu,
+                    studentName = result.namaSiswa
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "WhatsApp share failed", e)
+                _snackbarMessage.tryEmit("Gagal membuka WhatsApp/Berbagi: ${e.localizedMessage ?: "coba simpan ke Galeri."}")
+            }
         }
     }
 
