@@ -3,7 +3,10 @@ package com.example.ui.auth
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
+import java.security.MessageDigest
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -49,6 +52,31 @@ private fun Context.getDefaultWebClientId(): String? {
     val resId = resources.getIdentifier("default_web_client_id", "string", packageName)
     if (resId == 0) return null
     return getString(resId).takeIf { it.isNotBlank() }
+}
+
+@Suppress("DEPRECATION")
+fun getInstalledAppSha1(context: Context): String? = try {
+    val pm = context.packageManager
+    val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val pkgInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val info = pkgInfo.signingInfo
+        val signer = if (info?.hasMultipleSigners() == true) {
+            info.apkContentsSigners.firstOrNull()
+        } else {
+            info?.signingCertificateHistory?.firstOrNull() ?: info?.apkContentsSigners?.firstOrNull()
+        }
+        signer?.toByteArray()
+    } else {
+        pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            .signatures?.firstOrNull()?.toByteArray()
+    }
+    sigBytes?.let { bytes ->
+        MessageDigest.getInstance("SHA-1").digest(bytes)
+            .joinToString(":") { "%02X".format(it) }
+    }
+} catch (e: Exception) {
+    Log.w(TAG, "Gagal membaca SHA-1 APK: ${e.message}")
+    null
 }
 
 /**
@@ -156,7 +184,8 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
             val detail = e.message?.takeIf { it.isNotBlank() } ?: "tanpa pesan tambahan"
-            onAuthError("Login Google dibatalkan [${context.packageName}]: $detail")
+            val sha1 = getInstalledAppSha1(context) ?: "tidak terbaca"
+            onAuthError("Login Google dibatalkan [${context.packageName}]: $detail\nSHA-1 APK: $sha1\nClient: ${clientId.take(20)}...")
         } catch (e: CancellationException) {
             // Re-throw so LeftCompositionCancellationException on unmount is not logged as failure
             throw e
@@ -165,7 +194,8 @@ fun onGoogleSignInClicked(
             val typeName = e.javaClass.simpleName
             val detail = e.localizedMessage?.takeIf { it.isNotBlank() }
                 ?: "Gagal masuk dengan akun Google. Periksa koneksi internet dan kecocokan SHA-1 di Firebase."
-            onAuthError("$detail ($typeName)")
+            val sha1 = getInstalledAppSha1(context) ?: "tidak terbaca"
+            onAuthError("$detail ($typeName)\nSHA-1 APK: $sha1")
         }
     }
 }

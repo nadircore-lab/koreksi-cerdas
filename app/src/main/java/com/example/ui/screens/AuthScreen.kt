@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -36,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +67,7 @@ import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.auth.attemptAutoSignIn
+import com.example.ui.auth.getInstalledAppSha1
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.CrimsonFail
@@ -81,6 +87,7 @@ fun AuthScreen(
     val credentialManager = remember(context) {
         runCatching { CredentialManager.create(context) }.getOrNull()
     }
+    val installedSha1 = remember(context) { getInstalledAppSha1(context) }
 
     var isLoading by remember { mutableStateOf(false) }
     var isCheckingAuto by remember { mutableStateOf(true) }
@@ -266,22 +273,47 @@ fun AuthScreen(
                         border = BorderStroke(1.dp, CrimsonFail.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.Top
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
-                                contentDescription = null,
-                                tint = CrimsonFail,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = errorMessage.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = OnCrimsonFailContainer
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = CrimsonFail,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = errorMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = OnCrimsonFailContainer
+                                )
+                            }
+                            if (!installedSha1.isNullOrBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cb.setPrimaryClip(ClipData.newPlainText("SHA-1 APK", installedSha1))
+                                            Toast.makeText(context, "SHA-1 APK disalin!", Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.testTag("copy_sha1_button")
+                                    ) {
+                                        Text(
+                                            text = "Salin SHA-1 APK",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = SignalOrangeLight
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
