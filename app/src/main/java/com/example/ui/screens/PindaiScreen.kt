@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -66,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.ai.getAppCheckDebugToken
 import com.example.data.AiMode
 import com.example.data.AnswerKeyItemEntity
 import com.example.data.ExamEntity
@@ -427,6 +432,33 @@ fun PindaiScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = OnCrimsonFailContainer.copy(alpha = 0.9f)
                             )
+                            val showTokenBtn = errMsg.contains("App Check", ignoreCase = true) ||
+                                errMsg.contains("403")
+                            if (showTokenBtn) {
+                                val debugToken = remember(errMsg) { getAppCheckDebugToken(context) }
+                                if (!debugToken.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Token: $debugToken",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = OnCrimsonFailContainer.copy(alpha = 0.85f)
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cb.setPrimaryClip(ClipData.newPlainText("App Check Debug Token", debugToken))
+                                            Toast.makeText(context, "Token Debug App Check disalin!", Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.testTag("copy_appcheck_token_button")
+                                    ) {
+                                        Text(
+                                            text = "Salin Token Debug App Check",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = SignalOrangeLight
+                                        )
+                                    }
+                                }
+                            }
                         }
                         IconButton(onClick = onClearError) {
                             Icon(

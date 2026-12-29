@@ -430,8 +430,14 @@ class GeminiGradingService {
         return when {
             e is TimeoutCancellationException ->
                 "Waktu pemindaian habis. Pastikan koneksi internet stabil dan coba unggah foto yang lebih terang."
-            "app check" in lower || "403" in lower ->
-                "Koneksi AI belum terverifikasi (App Check/403). Coba tutup lalu buka ulang aplikasi atau periksa jaringan."
+            "app check" in lower || "403" in lower -> {
+                val detail = raw.take(180).trim()
+                if (detail.isNotEmpty()) {
+                    "Koneksi AI belum terverifikasi (App Check/403). Daftarkan Debug Token APK ini di Firebase Console → App Check.\nDetail: $detail"
+                } else {
+                    "Koneksi AI belum terverifikasi (App Check/403). Daftarkan Debug Token APK ini di Firebase Console → App Check."
+                }
+            }
             "network" in lower || "unable to resolve host" in lower || "timeout" in lower ->
                 "Koneksi internet bermasalah. Pastikan HP terhubung ke internet saat mengoreksi lembar jawaban."
             "429" in lower || "quota" in lower || "resource_exhausted" in lower ->
