@@ -429,8 +429,13 @@ class KoreksiViewModel @JvmOverloads constructor(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Image compression failed", e)
+                val reason = e.localizedMessage?.takeIf { it.isNotBlank() }
                 _scanState.value = ScanUiState.Error(
-                    "Gagal memproses foto. Pastikan file gambar valid dan coba pilih ulang."
+                    if (reason != null) {
+                        "Gagal memproses foto: $reason"
+                    } else {
+                        "Gagal memproses foto. Pastikan file gambar valid dan coba pilih ulang."
+                    }
                 )
             }
         }

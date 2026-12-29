@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,8 +103,9 @@ fun PindaiScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
-    var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCaptureUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var permissionDeniedNote by remember { mutableStateOf(false) }
+    var cameraErrorNote by remember { mutableStateOf<String?>(null) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -111,14 +113,20 @@ fun PindaiScreen(
         val uri = pendingCaptureUri
         if (success && uri != null) {
             permissionDeniedNote = false
+            cameraErrorNote = null
             onImageSelected(uri)
         }
     }
 
     fun launchCamera() {
-        val (_, uri) = ImageProcessor.createTempCaptureFile(context)
-        pendingCaptureUri = uri
-        takePictureLauncher.launch(uri)
+        try {
+            val (_, uri) = ImageProcessor.createTempCaptureFile(context)
+            pendingCaptureUri = uri
+            cameraErrorNote = null
+            takePictureLauncher.launch(uri)
+        } catch (e: Exception) {
+            cameraErrorNote = "Gagal membuka kamera (${e.localizedMessage ?: "tidak tersedia"}). Silakan gunakan Pilih Galeri."
+        }
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
@@ -369,16 +377,17 @@ fun PindaiScreen(
             }
         }
 
-        // Permission denied helper
+        // Permission denied / camera error helper
         item {
-            AnimatedVisibility(visible = permissionDeniedNote) {
+            AnimatedVisibility(visible = permissionDeniedNote || cameraErrorNote != null) {
                 Surface(
                     color = AmberContainer,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Izin kamera ditolak. Bapak/Ibu tetap dapat mengunggah foto lembar jawaban menggunakan tombol Pilih Galeri.",
+                        text = cameraErrorNote
+                            ?: "Izin kamera ditolak. Bapak/Ibu tetap dapat mengunggah foto lembar jawaban menggunakan tombol Pilih Galeri.",
                         style = MaterialTheme.typography.bodySmall,
                         color = OnAmberContainer,
                         modifier = Modifier.padding(12.dp)
