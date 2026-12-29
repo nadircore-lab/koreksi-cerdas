@@ -29,8 +29,8 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "GeminiGradingService"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val PRIMARY_TIMEOUT_MS = 16_000L
+private const val FALLBACK_TIMEOUT_MS = 28_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -73,7 +73,7 @@ class GeminiGradingService {
                 description = "True jika tulisan tidak terbaca, foto kabur, ada banyak coretan meragukan, atau AI kurang yakin"
             ),
             "catatan" to Schema.string(
-                description = "Catatan singkat alasan penilaian, termasuk jika ada coretan atau skor parsial esai"
+                description = "Singkat maks 10 kata; kosongkan jika jawaban benar dan jelas tanpa coretan"
             )
         )
     )
@@ -103,7 +103,7 @@ class GeminiGradingService {
     private fun buildGenerationConfig(level: ThinkingLevel) = generationConfig {
         responseMimeType = "application/json"
         responseSchema = gradingResponseSchema
-        maxOutputTokens = 8192
+        maxOutputTokens = 4096
         thinkingConfig = thinkingConfig {
             thinkingLevel = level
         }
@@ -206,21 +206,28 @@ class GeminiGradingService {
     }
 
     suspend fun gradeAnswerSheet(
-        bitmap: Bitmap,
+        bitmaps: List<Bitmap>,
         exam: ExamEntity,
         answerKeys: List<AnswerKeyItemEntity>,
         aiMode: AiMode,
         onStatusUpdate: (String) -> Unit
     ): GradingResult {
+        require(bitmaps.isNotEmpty()) { "Minimal 1 foto lembar jawaban diperlukan." }
+        val pageCount = bitmaps.size
         val sortedKeys = answerKeys.sortedBy { it.number }
         val totalMaxScore = sortedKeys.sumOf { it.weight }
         val keyListText = sortedKeys.joinToString("\n") { key ->
             "- No. ${key.number} | Tipe: ${key.questionType.label} | Bobot Maks: ${formatScore(key.weight)} | Topik/Materi: ${key.topic.ifBlank { "Umum" }} | Kunci/Rubrik: ${key.keyOrRubric}"
         }
+        val multiPageInstruction = if (pageCount > 1) {
+            "\nMULTI-HALAMAN: Foto terdiri dari $pageCount halaman berurutan milik SATU siswa yang sama. Gabungkan seluruh jawaban dari Halaman 1 sampai Halaman $pageCount ke dalam satu daftar \"detail_jawaban\" tanpa menduplikasi nomor soal. Cari Nama Siswa & Nomor Absen di Halaman 1 (atau halaman mana pun yang menampilkannya).\n"
+        } else {
+            ""
+        }
 
         val promptText = """
-            Periksa foto lembar jawaban ujian siswa ini secara teliti berdasarkan informasi ujian dan kunci jawaban berikut:
-
+            Periksa $pageCount foto lembar jawaban ujian siswa ini secara teliti berdasarkan informasi ujian dan kunci jawaban berikut:
+            $multiPageInstruction
             Nama Ujian: ${exam.title}
             Mata Pelajaran: ${exam.subject}
             KKM / KKTP: ${exam.kkm}
@@ -230,29 +237,37 @@ class GeminiGradingService {
             $keyListText
 
             INSTRUKSI KOREKSI WAJIB:
-            1. Deteksi Nama Siswa dan Nomor Absen di bagian atas kertas. Jika tidak tertulis atau sulit dibaca, isi "Tidak Terbaca" / "-".
-            2. Baca jawaban pilihan ganda dalam format bebas (tanda silang, lingkaran, centang, arsiran, atau tulisan huruf tangan A/B/C/D/E) TANPA mewajibkan format LJK khusus.
-            3. TOLERANSI CORETAN: Jika siswa mencoret satu huruf (strikethrough) lalu menulis/memilih huruf lain di sebelahnya, abaikan yang dicoret dan ambil pilihan baru sebagai jawaban akhir. Cantumkan hal ini di kolom "catatan".
-            4. KOREKSI ESAI & LANGKAH PENGERJAAN: Baca dengan saksama seluruh rincian kriteria dan skor parsial pada kolom "Kunci/Rubrik" untuk setiap soal Esai. Berikan skor parsial secara adil jika rumus atau konsep utama benar meski ada kekeliruan hitung kecil atau kurang satuan. Pastikan "skor_didapat" berada antara 0 sampai bobot maksimal soal tersebut.
-            5. Jika tulisan siswa tidak terbaca, foto kurang jelas, kosong meragukan, atau Anda ragu dalam menilai, set "perlu_review_guru": true dan jelaskan alasannya pada "catatan".
-            6. Pastikan seluruh nomor soal (${sortedKeys.joinToString(", ") { it.number.toString() }}) ada dalam array "detail_jawaban".
-            7. Hitung "nilai_akhir" skala 0-100 = (total skor_didapat / ${formatScore(totalMaxScore)}) * 100.
-            8. Tetapkan "status_ketuntasan": "Tuntas" jika nilai_akhir >= ${exam.kkm}, selain itu "Perlu Bimbingan".
-            9. Buat "narasi_rapor" (1-2 kalimat) bergaya capaian Kurikulum Merdeka yang menyebutkan secara spesifik materi/topik yang sudah dikuasai dengan baik dan materi yang masih perlu pendampingan.
-            10. Buat "pesan_wa_ortu" yang santun, hangat, dan informatif untuk wali murid terkait hasil ujian ananda.
+            1. Deteksi Nama Siswa dan Nomor Absen di bagian atas kertas (atau "Tidak Terbaca" / "-").
+            2. Baca pilihan ganda bebas (silang, lingkaran, centang, arsiran, huruf tangan) TANPA wajib format LJK.
+            3. TOLERANSI CORETAN: Abaikan huruf yang dicoret (strikethrough), ambil pilihan baru sebagai jawaban akhir.
+            4. ESAI: Beri skor parsial adil sesuai "Kunci/Rubrik" (skor_didapat: 0 sampai bobot maks).
+            5. Jika tulisan tidak terbaca/kabur/ragu, set "perlu_review_guru": true.
+            6. Sertakan seluruh nomor soal (${sortedKeys.joinToString(", ") { it.number.toString() }}) di "detail_jawaban".
+            7. EFISIENSI: Untuk jawaban Benar yang jelas tanpa coretan, kosongkan "catatan" (""). Untuk Salah/Parsial/Review/Coretan, isi "catatan" singkat maks 10 kata.
+            8. Hitung "nilai_akhir" (0-100) = (total skor_didapat / ${formatScore(totalMaxScore)}) * 100.
+            9. "status_ketuntasan": "Tuntas" jika nilai_akhir >= ${exam.kkm}, selain itu "Perlu Bimbingan".
+            10. "narasi_rapor": 1 kalimat padat capaian Kurikulum Merdeka menyebut materi dikuasai & perlu dilatih.
+            11. "pesan_wa_ortu": 1-2 kalimat singkat & santun untuk wali murid.
         """.trimIndent()
 
         val multimodalPrompt = content {
-            image(bitmap)
+            bitmaps.forEachIndexed { index, pageBitmap ->
+                if (pageCount > 1) {
+                    text("--- HALAMAN ${index + 1} DARI $pageCount ---")
+                }
+                image(pageBitmap)
+            }
             text(promptText)
         }
 
         val jsonString = runWithFallback(aiMode) { model ->
             onStatusUpdate(
                 if (model === flashLiteModel && aiMode == AiMode.AKURAT) {
-                    "Beralih ke model cepat untuk menyelesaikan koreksi..."
+                    "Beralih ke mode Cepat untuk menyelesaikan koreksi..."
+                } else if (aiMode == AiMode.CEPAT) {
+                    if (pageCount > 1) "Memindai cepat $pageCount halaman..." else "Memindai cepat dengan Gemini Vision..."
                 } else {
-                    "Gemini Vision sedang membaca tulisan & mencocokkan kunci..."
+                    if (pageCount > 1) "Memindai teliti $pageCount halaman..." else "Memindai teliti dengan Gemini Vision..."
                 }
             )
             val buffer = StringBuilder()

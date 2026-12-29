@@ -35,8 +35,8 @@ data class CompressedImageResult(
 }
 
 object ImageProcessor {
-    private const val MAX_DIMENSION_PX = 1600
-    private const val JPEG_QUALITY = 82
+    private const val MAX_DIMENSION_PX = 1200
+    private const val JPEG_QUALITY = 72
 
     fun createTempCaptureFile(context: Context): Pair<File, Uri> {
         val dir = File(context.cacheDir, "captures").apply { mkdirs() }

@@ -16,7 +16,7 @@ data class UserSettings(
     val teacherName: String = "",
     val schoolName: String = "",
     val defaultKkm: Int = 75,
-    val aiMode: AiMode = AiMode.AKURAT
+    val aiMode: AiMode = AiMode.CEPAT
 )
 
 class AppPreferences(private val context: Context) {
@@ -29,18 +29,22 @@ class AppPreferences(private val context: Context) {
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
-        val modeCode = prefs[Keys.AI_MODE] ?: AiMode.AKURAT.code
+        val modeCode = prefs[Keys.AI_MODE] ?: AiMode.CEPAT.code
         UserSettings(
             activeExamId = prefs[Keys.ACTIVE_EXAM_ID] ?: 0L,
             teacherName = prefs[Keys.TEACHER_NAME] ?: "",
             schoolName = prefs[Keys.SCHOOL_NAME] ?: "",
             defaultKkm = prefs[Keys.DEFAULT_KKM] ?: 75,
-            aiMode = AiMode.entries.firstOrNull { it.code == modeCode } ?: AiMode.AKURAT
+            aiMode = AiMode.entries.firstOrNull { it.code == modeCode } ?: AiMode.CEPAT
         )
     }
 
     suspend fun setActiveExamId(id: Long) {
         context.dataStore.edit { it[Keys.ACTIVE_EXAM_ID] = id }
+    }
+
+    suspend fun setAiMode(aiMode: AiMode) {
+        context.dataStore.edit { it[Keys.AI_MODE] = aiMode.code }
     }
 
     suspend fun updateSettings(

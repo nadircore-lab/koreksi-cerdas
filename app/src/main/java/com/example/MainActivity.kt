@@ -279,7 +279,7 @@ private fun KoreksiCerdasApp(
     val activeExam by viewModel.activeExam.collectAsStateWithLifecycle()
     val answerKeys by viewModel.activeAnswerKeys.collectAsStateWithLifecycle()
     val classResults by viewModel.classResults.collectAsStateWithLifecycle()
-    val selectedImage by viewModel.selectedImage.collectAsStateWithLifecycle()
+    val selectedImages by viewModel.selectedImages.collectAsStateWithLifecycle()
     val scanState by viewModel.scanState.collectAsStateWithLifecycle()
     val currentResult by viewModel.currentResult.collectAsStateWithLifecycle()
     val isSaved by viewModel.isSavedCurrentResult.collectAsStateWithLifecycle()
@@ -477,11 +477,14 @@ private fun KoreksiCerdasApp(
                             MainTab.PINDAI -> PindaiScreen(
                                 activeExam = activeExam,
                                 answerKeys = answerKeys,
-                                selectedImage = selectedImage,
+                                selectedImages = selectedImages,
                                 scanState = scanState,
                                 aiMode = settings.aiMode,
+                                onSelectAiMode = viewModel::setAiMode,
                                 onImageSelected = viewModel::onImageSelected,
-                                onClearImage = viewModel::clearSelectedImage,
+                                onMultipleImagesSelected = viewModel::onMultipleImagesSelected,
+                                onRemoveImage = viewModel::removeSelectedImage,
+                                onClearAllImages = viewModel::clearSelectedImages,
                                 onClearError = viewModel::clearScanError,
                                 onStartGrading = viewModel::startAiGrading,
                                 onGoToSetup = { viewModel.selectTab(MainTab.BERANDA) },

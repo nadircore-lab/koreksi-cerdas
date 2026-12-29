@@ -31,6 +31,9 @@ import com.example.utils.ImageProcessor
 import com.example.utils.ShareExportHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -109,8 +112,8 @@ class KoreksiViewModel @JvmOverloads constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _selectedImage = MutableStateFlow<CompressedImageResult?>(null)
-    val selectedImage: StateFlow<CompressedImageResult?> = _selectedImage.asStateFlow()
+    private val _selectedImages = MutableStateFlow<List<CompressedImageResult>>(emptyList())
+    val selectedImages: StateFlow<List<CompressedImageResult>> = _selectedImages.asStateFlow()
 
     private val _scanState = MutableStateFlow<ScanUiState>(ScanUiState.Idle)
     val scanState: StateFlow<ScanUiState> = _scanState.asStateFlow()
@@ -418,21 +421,66 @@ class KoreksiViewModel @JvmOverloads constructor(
         }
     }
 
+    fun setAiMode(aiMode: AiMode) {
+        viewModelScope.launch {
+            preferences.setAiMode(aiMode)
+        }
+    }
+
     fun onImageSelected(uri: Uri) {
+        onMultipleImagesSelected(listOf(uri))
+    }
+
+    fun onMultipleImagesSelected(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val maxPages = 10
+        val currentCount = _selectedImages.value.size
+        val remaining = (maxPages - currentCount).coerceAtLeast(0)
+        if (remaining == 0) {
+            _snackbarMessage.tryEmit("Maksimal $maxPages halaman per lembar jawaban.")
+            return
+        }
+        val toProcess = uris.take(remaining)
         viewModelScope.launch {
             _scanState.value = ScanUiState.Compressing
-            try {
-                val compressed = ImageProcessor.compressUri(getApplication(), uri)
-                _selectedImage.value = compressed
-                _scanState.value = ScanUiState.Idle
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Image compression failed", e)
-                val reason = e.localizedMessage?.takeIf { it.isNotBlank() }
+            var lastError: String? = null
+            // Compress pages in parallel (chunks of 3 to avoid memory spikes on high-MP photos)
+            val added = mutableListOf<CompressedImageResult>()
+            coroutineScope {
+                for (chunk in toProcess.chunked(3)) {
+                    val results = chunk.map { uri ->
+                        async {
+                            try {
+                                ImageProcessor.compressUri(getApplication(), uri)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Image compression failed", e)
+                                lastError = e.localizedMessage?.takeIf { it.isNotBlank() }
+                                    ?: "Format gambar tidak valid."
+                                null
+                            }
+                        }
+                    }.awaitAll()
+                    added.addAll(results.filterNotNull())
+                }
+            }
+            if (added.isNotEmpty()) {
+                _selectedImages.value = _selectedImages.value + added
+                if (uris.size > remaining) {
+                    _snackbarMessage.tryEmit("${added.size} halaman ditambahkan (batas maks. $maxPages halaman).")
+                } else if (added.size > 1 || currentCount > 0) {
+                    _snackbarMessage.tryEmit("Halaman ditambahkan (${_selectedImages.value.size} halaman siap dipindai).")
+                }
+                _scanState.value = if (lastError != null) {
+                    ScanUiState.Error("Sebagian foto gagal diproses: $lastError")
+                } else {
+                    ScanUiState.Idle
+                }
+            } else {
                 _scanState.value = ScanUiState.Error(
-                    if (reason != null) {
-                        "Gagal memproses foto: $reason"
+                    if (lastError != null) {
+                        "Gagal memproses foto: $lastError"
                     } else {
                         "Gagal memproses foto. Pastikan file gambar valid dan coba pilih ulang."
                     }
@@ -441,8 +489,18 @@ class KoreksiViewModel @JvmOverloads constructor(
         }
     }
 
-    fun clearSelectedImage() {
-        _selectedImage.value = null
+    fun removeSelectedImage(index: Int) {
+        val current = _selectedImages.value
+        if (index in current.indices) {
+            _selectedImages.value = current.filterIndexed { i, _ -> i != index }
+            if (_selectedImages.value.isEmpty() && _scanState.value is ScanUiState.Error) {
+                _scanState.value = ScanUiState.Idle
+            }
+        }
+    }
+
+    fun clearSelectedImages() {
+        _selectedImages.value = emptyList()
         _scanState.value = ScanUiState.Idle
     }
 
@@ -455,7 +513,7 @@ class KoreksiViewModel @JvmOverloads constructor(
     fun startAiGrading() {
         val exam = activeExam.value
         val keys = activeAnswerKeys.value
-        val image = _selectedImage.value
+        val images = _selectedImages.value
 
         if (exam == null) {
             _scanState.value = ScanUiState.Error("Belum ada ujian aktif. Silakan atur ujian di tab Beranda.")
@@ -465,16 +523,22 @@ class KoreksiViewModel @JvmOverloads constructor(
             _scanState.value = ScanUiState.Error("Kunci jawaban masih kosong. Tambahkan minimal 1 soal di tab Beranda.")
             return
         }
-        if (image == null) {
+        if (images.isEmpty()) {
             _scanState.value = ScanUiState.Error("Pilih foto atau ambil gambar lembar jawaban terlebih dahulu.")
             return
         }
 
         viewModelScope.launch {
-            _scanState.value = ScanUiState.Scanning("Menyiapkan lembar jawaban untuk Gemini Vision...")
+            _scanState.value = ScanUiState.Scanning(
+                if (images.size > 1) {
+                    "Menyiapkan ${images.size} halaman untuk Gemini Vision..."
+                } else {
+                    "Menyiapkan lembar jawaban untuk Gemini Vision..."
+                }
+            )
             try {
                 val result = geminiService.gradeAnswerSheet(
-                    bitmap = image.bitmap,
+                    bitmaps = images.map { it.bitmap },
                     exam = exam,
                     answerKeys = keys,
                     aiMode = settings.value.aiMode,

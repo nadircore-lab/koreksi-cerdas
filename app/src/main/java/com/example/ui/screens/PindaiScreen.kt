@@ -15,6 +15,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,21 +31,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -53,7 +62,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -61,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -75,13 +87,11 @@ import com.example.data.AiMode
 import com.example.data.AnswerKeyItemEntity
 import com.example.data.ExamEntity
 import com.example.ui.ScanUiState
-import com.example.ui.components.StatusBadge
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberGlow
 import com.example.ui.theme.CrimsonFail
 import com.example.ui.theme.CrimsonFailContainer
 import com.example.ui.theme.EmeraldPass
-import com.example.ui.theme.EmeraldPassContainer
 import com.example.ui.theme.OnAmberContainer
 import com.example.ui.theme.OnCrimsonFailContainer
 import com.example.ui.theme.OnEmeraldPassContainer
@@ -90,16 +100,22 @@ import com.example.ui.theme.SignalOrangeContainer
 import com.example.ui.theme.SignalOrangeLight
 import com.example.utils.CompressedImageResult
 import com.example.utils.ImageProcessor
+import kotlin.math.roundToInt
+
+private const val MAX_MULTI_PAGES = 10
 
 @Composable
 fun PindaiScreen(
     activeExam: ExamEntity?,
     answerKeys: List<AnswerKeyItemEntity>,
-    selectedImage: CompressedImageResult?,
+    selectedImages: List<CompressedImageResult>,
     scanState: ScanUiState,
     aiMode: AiMode,
+    onSelectAiMode: (AiMode) -> Unit,
     onImageSelected: (Uri) -> Unit,
-    onClearImage: () -> Unit,
+    onMultipleImagesSelected: (List<Uri>) -> Unit,
+    onRemoveImage: (Int) -> Unit,
+    onClearAllImages: () -> Unit,
     onClearError: () -> Unit,
     onStartGrading: () -> Unit,
     onGoToSetup: () -> Unit,
@@ -111,6 +127,15 @@ fun PindaiScreen(
     var pendingCaptureUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var permissionDeniedNote by remember { mutableStateOf(false) }
     var cameraErrorNote by remember { mutableStateOf<String?>(null) }
+    var previewIndex by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(selectedImages.size) {
+        if (selectedImages.isEmpty()) {
+            previewIndex = 0
+        } else if (previewIndex >= selectedImages.size) {
+            previewIndex = selectedImages.lastIndex
+        }
+    }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -120,6 +145,7 @@ fun PindaiScreen(
             permissionDeniedNote = false
             cameraErrorNote = null
             onImageSelected(uri)
+            previewIndex = selectedImages.size
         }
     }
 
@@ -145,17 +171,41 @@ fun PindaiScreen(
         }
     }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
+    val multiPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_MULTI_PAGES)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
             permissionDeniedNote = false
-            onImageSelected(uri)
+            onMultipleImagesSelected(uris)
         }
+    }
+
+    fun triggerCamera() {
+        val hasPerm = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasPerm) launchCamera()
+        else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+
+    fun triggerGallery() {
+        multiPhotoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
     }
 
     val isReadyToGrade = activeExam != null && answerKeys.isNotEmpty()
     val isBusy = scanState is ScanUiState.Compressing || scanState is ScanUiState.Scanning
+    val hasImages = selectedImages.isNotEmpty()
+    val canAddMore = selectedImages.size < MAX_MULTI_PAGES
+    val activePreview = selectedImages.getOrNull(previewIndex) ?: selectedImages.firstOrNull()
+    val totalCompressedBytes = selectedImages.sumOf { it.compressedBytes }
+    val totalSizeLabel = if (totalCompressedBytes >= 1024 * 1024) {
+        String.format("%.1f MB", totalCompressedBytes / (1024f * 1024f))
+    } else {
+        "${(totalCompressedBytes / 1024f).roundToInt().coerceAtLeast(1)} KB"
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -211,14 +261,14 @@ fun PindaiScreen(
             }
         }
 
-        // Viewfinder / Image Preview Area
+        // Viewfinder / Active Page Preview Area
         item {
             Card(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 border = BorderStroke(
                     1.5.dp,
-                    if (selectedImage != null) SignalOrange.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
+                    if (hasImages) SignalOrange.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
                 )
             ) {
                 Box(
@@ -229,13 +279,30 @@ fun PindaiScreen(
                         .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (selectedImage != null) {
+                    if (activePreview != null) {
                         Image(
-                            bitmap = selectedImage.bitmap.asImageBitmap(),
+                            bitmap = activePreview.bitmap.asImageBitmap(),
                             contentDescription = stringResource(R.string.preview_photo_cd),
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
                         )
+                        // Page indicator badge top-left
+                        Surface(
+                            color = SignalOrange,
+                            shape = RoundedCornerShape(50.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                text = "Hal. ${previewIndex + 1} / ${selectedImages.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF1C0C00),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                        // Compression info badge bottom-left
                         Surface(
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
                             shape = RoundedCornerShape(50.dp),
@@ -244,15 +311,16 @@ fun PindaiScreen(
                                 .padding(12.dp)
                         ) {
                             Text(
-                                text = "Terkompresi • ${selectedImage.sizeLabel} (${selectedImage.width}×${selectedImage.height})",
+                                text = "Terkompresi • ${activePreview.sizeLabel} (${activePreview.width}×${activePreview.height})",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = OnEmeraldPassContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
+                        // Remove current page button top-right
                         if (!isBusy) {
                             IconButton(
-                                onClick = onClearImage,
+                                onClick = { onRemoveImage(previewIndex) },
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(6.dp)
@@ -260,9 +328,9 @@ fun PindaiScreen(
                                         MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
                                         RoundedCornerShape(50.dp)
                                     )
-                                    .testTag("clear_photo_button")
+                                    .testTag("remove_current_photo_button")
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Hapus foto terpilih")
+                                Icon(Icons.Rounded.Close, contentDescription = "Hapus halaman ini")
                             }
                         }
                     } else {
@@ -286,11 +354,11 @@ fun PindaiScreen(
                                 )
                             }
                             Text(
-                                text = "Siap Memindai Lembar Jawaban",
+                                text = "Siap Memindai Multi-Halaman",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "Bisa baca silang, lingkaran, centang, arsiran, coretan revisi, serta esai tulisan tangan tanpa format LJK khusus.",
+                                text = "Ambil atau pilih hingga $MAX_MULTI_PAGES foto sekaligus untuk 1 siswa. Mendukung PG, coretan revisi, serta esai.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -338,6 +406,114 @@ fun PindaiScreen(
             }
         }
 
+        // Multi-Page Thumbnail Strip
+        if (hasImages) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${selectedImages.size} halaman • Total $totalSizeLabel",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = onClearAllImages,
+                            enabled = !isBusy,
+                            modifier = Modifier.testTag("clear_all_photos_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteSweep,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = CrimsonFail
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Hapus Semua", color = CrimsonFail, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp)
+                    ) {
+                        itemsIndexed(selectedImages) { index, img ->
+                            val isSelected = index == previewIndex
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 72.dp, height = 88.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                        color = if (isSelected) SignalOrange else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable { previewIndex = index }
+                                    .testTag("page_thumb_$index")
+                            ) {
+                                Image(
+                                    bitmap = img.bitmap.asImageBitmap(),
+                                    contentDescription = "Halaman ${index + 1}",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Surface(
+                                    color = if (isSelected) SignalOrange else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    shape = RoundedCornerShape(topEnd = 8.dp),
+                                    modifier = Modifier.align(Alignment.BottomStart)
+                                ) {
+                                    Text(
+                                        text = "Hal. ${index + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) Color(0xFF1C0C00) else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (canAddMore && !isBusy) {
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = SignalOrangeContainer.copy(alpha = 0.65f),
+                                    border = BorderStroke(1.dp, SignalOrange.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .size(width = 72.dp, height = 88.dp)
+                                        .clickable { triggerCamera() }
+                                        .testTag("add_page_camera_chip")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AddAPhoto,
+                                            contentDescription = "Tambah halaman lewat kamera",
+                                            tint = SignalOrangeLight,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "+ Hal.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = SignalOrangeLight,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Camera & Gallery Action Buttons
         item {
             Row(
@@ -345,15 +521,8 @@ fun PindaiScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedButton(
-                    onClick = {
-                        val hasPerm = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.CAMERA
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (hasPerm) launchCamera()
-                        else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                    },
-                    enabled = !isBusy,
+                    onClick = { triggerCamera() },
+                    enabled = !isBusy && canAddMore,
                     modifier = Modifier
                         .weight(1f)
                         .height(52.dp)
@@ -361,15 +530,14 @@ fun PindaiScreen(
                 ) {
                     Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.open_camera_label), maxLines = 1)
+                    Text(
+                        text = if (hasImages) "Tambah Foto" else stringResource(R.string.open_camera_label),
+                        maxLines = 1
+                    )
                 }
                 OutlinedButton(
-                    onClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    enabled = !isBusy,
+                    onClick = { triggerGallery() },
+                    enabled = !isBusy && canAddMore,
                     modifier = Modifier
                         .weight(1f)
                         .height(52.dp)
@@ -377,7 +545,10 @@ fun PindaiScreen(
                 ) {
                     Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.pick_gallery_label), maxLines = 1)
+                    Text(
+                        text = if (hasImages) "Tambah Galeri" else stringResource(R.string.pick_gallery_label),
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -392,7 +563,7 @@ fun PindaiScreen(
                 ) {
                     Text(
                         text = cameraErrorNote
-                            ?: "Izin kamera ditolak. Bapak/Ibu tetap dapat mengunggah foto lembar jawaban menggunakan tombol Pilih Galeri.",
+                            ?: "Izin kamera ditolak. Bapak/Ibu tetap dapat mengunggah multi-foto lembar jawaban menggunakan tombol Pilih Galeri.",
                         style = MaterialTheme.typography.bodySmall,
                         color = OnAmberContainer,
                         modifier = Modifier.padding(12.dp)
@@ -472,11 +643,65 @@ fun PindaiScreen(
             }
         }
 
+        // Quick AI Speed Mode Switcher
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = aiMode == AiMode.CEPAT,
+                    onClick = { onSelectAiMode(AiMode.CEPAT) },
+                    enabled = !isBusy,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Speed,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    label = { Text("Mode Cepat", maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = SignalOrangeContainer,
+                        selectedLabelColor = SignalOrangeLight,
+                        selectedLeadingIconColor = SignalOrange
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("ai_mode_fast_chip")
+                )
+                FilterChip(
+                    selected = aiMode == AiMode.AKURAT,
+                    onClick = { onSelectAiMode(AiMode.AKURAT) },
+                    enabled = !isBusy,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    label = { Text("Mode Akurat", maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = SignalOrangeContainer,
+                        selectedLabelColor = SignalOrangeLight,
+                        selectedLeadingIconColor = SignalOrange
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("ai_mode_accurate_chip")
+                )
+            }
+        }
+
         // Primary Grade CTA
         item {
             Button(
                 onClick = onStartGrading,
-                enabled = isReadyToGrade && selectedImage != null && !isBusy,
+                enabled = isReadyToGrade && hasImages && !isBusy,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -485,7 +710,11 @@ fun PindaiScreen(
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (isBusy) "Sedang Mengoreksi..." else stringResource(R.string.start_scan_label),
+                    text = when {
+                        isBusy -> "Sedang Mengoreksi..."
+                        selectedImages.size > 1 -> "Koreksi ${selectedImages.size} Halaman dengan AI"
+                        else -> stringResource(R.string.start_scan_label)
+                    },
                     style = MaterialTheme.typography.labelLarge
                 )
             }
@@ -507,11 +736,11 @@ fun PindaiScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = SignalOrangeLight, modifier = Modifier.size(20.dp))
-                        Text("Tips Foto Jelas di Ruang Kelas", style = MaterialTheme.typography.titleSmall)
+                        Text("Tips Foto Jelas & Multi-Halaman", style = MaterialTheme.typography.titleSmall)
                     }
-                    TipLine("Pastikan Nama & No. Absen siswa di bagian atas kertas ikut terfoto.")
-                    TipLine("Ambil dari sudut tegak lurus agar tulisan tangan dan coretan mudah dibedakan.")
-                    TipLine("Gambar otomatis dikompresi di HP agar hemat kuota & proses lebih cepat.")
+                    TipLine("Untuk tes lebih dari 1 halaman, foto berurutan dari Hal. 1 atau pilih sekaligus lewat Galeri.")
+                    TipLine("Pastikan Nama & No. Absen siswa di bagian atas Halaman 1 ikut terfoto.")
+                    TipLine("Semua foto otomatis dikompresi di HP agar hemat kuota & koreksi tetap cepat.")
                 }
             }
         }
