@@ -304,6 +304,7 @@ fun AuthScreen(
                             },
                             onAuthCancelled = {
                                 isLoading = false
+                                errorMessage = "Login Google dibatalkan atau gagal verifikasi SHA-1 APK. Coba pilih akun lagi atau pastikan debug.keystore sesuai Firebase."
                             }
                         )
                     },

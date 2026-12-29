@@ -155,16 +155,21 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val detail = e.message?.takeIf { it.isNotBlank() }
+            if (detail != null && (detail.contains("28444") || detail.contains("Developer console", ignoreCase = true) || detail.contains("not set up", ignoreCase = true))) {
+                onAuthError("Sertifikat SHA-1 APK belum terdaftar di Firebase ($detail).")
+            } else {
+                onAuthCancelled()
+            }
         } catch (e: CancellationException) {
             // Re-throw so LeftCompositionCancellationException on unmount is not logged as failure
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Google Sign-In failed", e)
-            onAuthError(
-                e.localizedMessage
-                    ?: "Gagal masuk dengan akun Google. Periksa koneksi internet dan coba kembali."
-            )
+            val typeName = e.javaClass.simpleName
+            val detail = e.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "Gagal masuk dengan akun Google. Periksa koneksi internet dan kecocokan SHA-1 di Firebase."
+            onAuthError("$detail ($typeName)")
         }
     }
 }
