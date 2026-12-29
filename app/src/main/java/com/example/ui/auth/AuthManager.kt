@@ -155,12 +155,8 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
-            val detail = e.message?.takeIf { it.isNotBlank() }
-            if (detail != null && (detail.contains("28444") || detail.contains("Developer console", ignoreCase = true) || detail.contains("not set up", ignoreCase = true))) {
-                onAuthError("Sertifikat SHA-1 APK belum terdaftar di Firebase ($detail).")
-            } else {
-                onAuthCancelled()
-            }
+            val detail = e.message?.takeIf { it.isNotBlank() } ?: "tanpa pesan tambahan"
+            onAuthError("Login Google dibatalkan [${context.packageName}]: $detail")
         } catch (e: CancellationException) {
             // Re-throw so LeftCompositionCancellationException on unmount is not logged as failure
             throw e
