@@ -14,6 +14,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -32,6 +33,17 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+fun isFirebaseReady(context: Context): Boolean = try {
+    if (FirebaseApp.getApps(context).isNotEmpty()) {
+        true
+    } else {
+        FirebaseApp.initializeApp(context) != null
+    }
+} catch (e: Exception) {
+    Log.w(TAG, "Firebase belum terinisialisasi: ${e.message}")
+    false
+}
+
 @Suppress("DiscouragedApi")
 private fun Context.getDefaultWebClientId(): String? {
     val resId = resources.getIdentifier("default_web_client_id", "string", packageName)
@@ -44,12 +56,23 @@ private fun Context.getDefaultWebClientId(): String? {
  */
 fun attemptAutoSignIn(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit
 ) {
-    if (Firebase.auth.currentUser != null) {
+    if (!isFirebaseReady(context) || credentialManager == null) {
+        onUnauthenticated()
+        return
+    }
+    val hasUser = try {
+        Firebase.auth.currentUser != null
+    } catch (e: Exception) {
+        Log.w(TAG, "FirebaseAuth tidak tersedia saat auto sign-in: ${e.message}")
+        onUnauthenticated()
+        return
+    }
+    if (hasUser) {
         onAuthSuccess()
         return
     }
@@ -93,12 +116,20 @@ fun attemptAutoSignIn(
  */
 fun onGoogleSignInClicked(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     onAuthCancelled: () -> Unit
 ) {
+    if (!isFirebaseReady(context)) {
+        onAuthError("Konfigurasi Firebase belum ditemukan. Tambahkan app/google-services.json saat build APK.")
+        return
+    }
+    if (credentialManager == null) {
+        onAuthError("Layanan Login Google (Credential Manager) tidak tersedia di perangkat ini.")
+        return
+    }
     val activity = context.findActivity() ?: run {
         onAuthError("Tidak dapat membuka dialog login Google tanpa konteks Activity.")
         return
@@ -142,18 +173,22 @@ fun onGoogleSignInClicked(
  * Sign out safely inside NonCancellable so Credential Manager cleanup completes before Firebase signOut.
  */
 fun signOutGoogleAccount(
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onSignOutComplete: () -> Unit = {}
 ) {
     scope.launch {
         withContext(NonCancellable) {
             try {
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                credentialManager?.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                try {
+                    Firebase.auth.signOut()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Firebase signOut skipped: ${e.message}")
+                }
                 onSignOutComplete()
             }
         }

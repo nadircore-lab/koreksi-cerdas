@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.annotation.Keep
 import com.example.R
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -40,7 +41,11 @@ fun handleFirestoreError(
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
-    val currentUser = FirebaseAuth.getInstance().currentUser
+    val currentUser = try {
+        FirebaseAuth.getInstance().currentUser
+    } catch (_: Exception) {
+        null
+    }
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
             put("providerId", provider.providerId)
@@ -102,21 +107,41 @@ data class SyncSummary(
     val syncedAtMs: Long = System.currentTimeMillis()
 )
 
-class FirestoreSyncRepository(private val db: FirebaseFirestore) {
+class FirestoreSyncRepository(
+    private val db: FirebaseFirestore?,
+    private val auth: FirebaseAuth? = null
+) {
 
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        db = try {
+            val appCtx = context.applicationContext
+            if (FirebaseApp.getApps(appCtx).isNotEmpty() || FirebaseApp.initializeApp(appCtx) != null) {
+                FirebaseFirestore.getInstance(appCtx.getString(R.string.firestore_database_id))
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Log.w("FirestoreSync", "Firestore tidak tersedia pada build ini: ${e.message}")
+            null
+        },
+        auth = try {
+            val appCtx = context.applicationContext
+            if (FirebaseApp.getApps(appCtx).isNotEmpty()) Firebase.auth else null
+        } catch (_: Exception) {
+            null
+        }
     )
 
-    private val auth = Firebase.auth
+    val isAvailable: Boolean get() = db != null && auth != null
+
+    private fun requireDb(): FirebaseFirestore =
+        db ?: throw IllegalStateException("Firebase belum dikonfigurasi pada build APK ini.")
 
     private fun requireUserId(): String =
-        auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+        auth?.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Silakan masuk dengan akun Google terlebih dahulu.")
 
-    private fun userDocRef(uid: String) = db.collection("users").document(uid)
+    private fun userDocRef(uid: String) = requireDb().collection("users").document(uid)
     private fun examsCol(uid: String) = userDocRef(uid).collection("exams")
     private fun keysCol(uid: String, examDocId: String) = examsCol(uid).document(examDocId).collection("keys")
     private fun resultsCol(uid: String, examDocId: String) = examsCol(uid).document(examDocId).collection("results")

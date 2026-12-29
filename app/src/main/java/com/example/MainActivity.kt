@@ -8,16 +8,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.AssignmentTurnedIn
@@ -27,12 +33,15 @@ import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.AssignmentTurnedIn
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +81,8 @@ import com.example.ai.configureAppCheck
 import com.example.ui.KoreksiViewModel
 import com.example.ui.MainTab
 import com.example.ui.SyncUiState
+import androidx.compose.ui.text.style.TextAlign
+import com.example.ui.auth.isFirebaseReady
 import com.example.ui.auth.signOutGoogleAccount
 import com.example.ui.components.SettingsDialog
 import com.example.ui.screens.AuthScreen
@@ -130,20 +141,57 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppAuthGate() {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val context = LocalContext.current
+    val firebaseReady = remember(context) { isFirebaseReady(context) }
+    var continueOffline by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
+    if (!firebaseReady) {
+        if (continueOffline) {
+            key("offline_local") {
+                KoreksiCerdasApp(
+                    currentUser = null,
+                    viewModel = viewModel(key = "offline_local")
+                )
+            }
+        } else {
+            FirebaseConfigMissingScreen(
+                onContinueLocal = { continueOffline = true }
+            )
+        }
+        return
+    }
+
+    val firebaseAuth = remember { runCatching { Firebase.auth }.getOrNull() }
+    if (firebaseAuth == null) {
+        if (continueOffline) {
+            key("offline_local") {
+                KoreksiCerdasApp(
+                    currentUser = null,
+                    viewModel = viewModel(key = "offline_local")
+                )
+            }
+        } else {
+            FirebaseConfigMissingScreen(
+                onContinueLocal = { continueOffline = true }
+            )
+        }
+        return
+    }
+
+    var currentUser by remember { mutableStateOf(firebaseAuth.currentUser) }
+
+    DisposableEffect(firebaseAuth) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        firebaseAuth.addAuthStateListener(listener)
+        onDispose { firebaseAuth.removeAuthStateListener(listener) }
     }
 
     val user = currentUser
     if (user == null) {
         AuthScreen(
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+            onAuthSuccess = { currentUser = firebaseAuth.currentUser }
         )
     } else {
         // Scope ViewModel & state strictly to signed-in Google UID so account switches reset cleanly
@@ -156,15 +204,73 @@ private fun AppAuthGate() {
     }
 }
 
+@Composable
+private fun FirebaseConfigMissingScreen(
+    onContinueLocal: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier.widthIn(max = 420.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CloudOff,
+                contentDescription = null,
+                tint = SignalOrange,
+                modifier = Modifier.size(56.dp)
+            )
+            Text(
+                text = "Konfigurasi Firebase Belum Ada",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = "APK ini dibuat tanpa file app/google-services.json, sehingga Login Google, Sinkronisasi Cloud, dan Gemini Vision belum aktif.\n\nTambahkan isi file google-services.json ke GitHub Secret bernama GOOGLE_SERVICES_JSON lalu build ulang APK untuk mengaktifkan semua fitur cloud.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Button(
+                onClick = onContinueLocal,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SignalOrange,
+                    contentColor = Color(0xFF1C0C00)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("continue_local_button")
+            ) {
+                Text(
+                    text = "Buka Mode Lokal (Offline)",
+                    style = MaterialTheme.typography.titleSmall
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun KoreksiCerdasApp(
-    currentUser: FirebaseUser,
+    currentUser: FirebaseUser?,
     viewModel: KoreksiViewModel
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
@@ -420,8 +526,8 @@ private fun KoreksiCerdasApp(
     if (showSettingsDialog) {
         SettingsDialog(
             settings = settings,
-            userDisplayName = currentUser.displayName ?: "Akun Google",
-            userEmail = currentUser.email ?: "-",
+            userDisplayName = currentUser?.displayName ?: "Mode Lokal (Offline)",
+            userEmail = currentUser?.email ?: "Belum terhubung ke Firebase",
             isSyncing = isSyncing,
             syncStatusText = syncStatusText,
             onSyncNow = { viewModel.syncNow(showToast = true) },

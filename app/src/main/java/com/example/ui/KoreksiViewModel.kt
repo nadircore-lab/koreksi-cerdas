@@ -23,6 +23,7 @@ import com.example.data.SyncSummary
 import com.example.data.UserSettings
 import com.example.data.parseQuickAnswerKeys
 import com.example.data.recalculateScore
+import com.example.ui.auth.isFirebaseReady
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.example.utils.CompressedImageResult
@@ -133,13 +134,22 @@ class KoreksiViewModel @JvmOverloads constructor(
     val snackbarMessage: SharedFlow<String> = _snackbarMessage.asSharedFlow()
 
     init {
-        if (Firebase.auth.currentUser != null) {
-            syncNow(showToast = false)
+        if (isFirebaseReady(application) && firestoreSync.isAvailable) {
+            val signedIn = runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)
+            if (signedIn) {
+                syncNow(showToast = false)
+            }
         }
     }
 
     fun syncNow(showToast: Boolean = true) {
-        val user = Firebase.auth.currentUser ?: return
+        if (!isFirebaseReady(getApplication()) || !firestoreSync.isAvailable) {
+            if (showToast) {
+                _snackbarMessage.tryEmit("Mode lokal aktif. Tambahkan google-services.json untuk sinkronisasi cloud.")
+            }
+            return
+        }
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
         if (_syncState.value is SyncUiState.Syncing) return
         viewModelScope.launch {
             _syncState.value = SyncUiState.Syncing
@@ -399,8 +409,10 @@ class KoreksiViewModel @JvmOverloads constructor(
     ) {
         viewModelScope.launch {
             preferences.updateSettings(teacherName, schoolName, defaultKkm, aiMode)
-            Firebase.auth.currentUser?.let { user ->
-                firestoreSync.syncUserProfile(user, teacherName, schoolName, defaultKkm)
+            if (isFirebaseReady(getApplication()) && firestoreSync.isAvailable) {
+                runCatching { Firebase.auth.currentUser }.getOrNull()?.let { user ->
+                    firestoreSync.syncUserProfile(user, teacherName, schoolName, defaultKkm)
+                }
             }
             _snackbarMessage.tryEmit("Pengaturan disimpan.")
         }
